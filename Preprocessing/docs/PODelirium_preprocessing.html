@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PODelirium fMRI Preprocessing</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+  :root { --ink:#1d2430; --muted:#5a6473; --line:#d9dee6; --accent:#2c5d8f; --soft:#eef3f8; --warn:#fff6e5; --warnline:#e7b65a; }
+  body { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; background: #fff; }
+  h1 { font-size: 22pt; margin: 0 0 4pt; color: var(--accent); letter-spacing: -0.2pt; }
+  h2 { font-size: 14pt; color: var(--accent); margin: 18pt 0 6pt; padding-bottom: 3pt; border-bottom: 1.5pt solid var(--accent); page-break-after: avoid; }
+  h3 { font-size: 11.2pt; margin: 12pt 0 4pt; page-break-after: avoid; }
+  p { margin: 0 0 6pt; }
+  ul, ol { margin: 0 0 6pt 16pt; padding: 0; }
+  li { margin-bottom: 2pt; }
+  code, .mono { font-family: Menlo, Consolas, monospace; font-size: 8.6pt; background: #f3f5f8; padding: 0 2pt; border-radius: 2pt; }
+  pre { font-family: Menlo, Consolas, monospace; font-size: 8.2pt; background: #f3f5f8; border: 0.6pt solid var(--line); border-radius: 3pt; padding: 6pt 8pt; white-space: pre-wrap; margin: 4pt 0 8pt; page-break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 4pt 0 9pt; font-size: 9.2pt; page-break-inside: avoid; }
+  th, td { border: 0.6pt solid var(--line); padding: 3.5pt 5pt; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  .subtitle { color: var(--muted); font-size: 11pt; margin-bottom: 10pt; }
+  .meta { color: var(--muted); font-size: 9pt; margin-bottom: 14pt; }
+  .box { background: var(--soft); border-left: 3pt solid var(--accent); padding: 6pt 9pt; margin: 6pt 0 9pt; page-break-inside: avoid; }
+  .warn { background: var(--warn); border-left: 3pt solid var(--warnline); padding: 6pt 9pt; margin: 6pt 0 9pt; page-break-inside: avoid; }
+  .step { page-break-inside: avoid; margin-bottom: 8pt; }
+  .step h3 { margin-top: 10pt; }
+  .kv { display: grid; grid-template-columns: 26mm 1fr; gap: 1pt 8pt; font-size: 9.4pt; margin: 2pt 0 4pt; }
+  .kv b { color: var(--muted); font-weight: 600; }
+  .toc { columns: 2; font-size: 9.6pt; margin-bottom: 6pt; }
+  .toc div { break-inside: avoid; }
+  .small { font-size: 8.8pt; color: var(--muted); }
+  .pb { page-break-before: always; }
+  svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .refs li { font-size: 9pt; margin-bottom: 3pt; }
+</style>
+</head>
+<body>
+
+<h1>PODelirium: resting-state fMRI preprocessing</h1>
+<div class="subtitle">A study guide to every step of the pipeline, the settings used, and why</div>
+<div class="meta">BrainWaves Técnico &middot; Pipeline: C-PAC 1.8.7, configuration <span class="mono">cpac_pipeline_linear_mcflirt_3mm_0.01_0.1.yml</span><br>
+Scripts and documentation: github.com/BrainWavesTecnico/LEiDA_Voxel &rarr; branch <span class="mono">delirium-data-preprocessing</span>, folder <span class="mono">Preprocessing/</span></div>
+
+<div class="toc">
+  <div>1. The data</div>
+  <div>2. Overview of the pipeline</div>
+  <div>3. Step 0 &ndash; Organising the data (BIDS)</div>
+  <div>4. Anatomical preprocessing</div>
+  <div>5. Functional preprocessing</div>
+  <div>6. Denoising: nuisance regression and filtering</div>
+  <div>7. Normalisation to MNI space and smoothing</div>
+  <div>8. Decisions and lessons learned</div>
+  <div>9. Quality control</div>
+  <div>10. Outputs</div>
+  <div>11. Running it yourself</div>
+  <div>12. Glossary and references</div>
+</div>
+
+<h2>1. The data</h2>
+<table>
+  <tr><th style="width:34%">Item</th><th>Value</th></tr>
+  <tr><td>Participants</td><td>58: 33 controls (<span class="mono">C..</span>) and 25 patients (<span class="mono">P..</span>)</td></tr>
+  <tr><td>Resting-state fMRI scans</td><td>90: 58 pre-operative (<span class="mono">*_refMRI_d5.nii</span>) and 32 post-operative (<span class="mono">*_post_refMRI_d5.nii</span>)</td></tr>
+  <tr><td>Anatomical scans</td><td>One T1-weighted image per participant (<span class="mono">*_T1.nii</span>), used for both sessions. The <span class="mono">_bc</span> and <span class="mono">_bf</span> versions in the raw folder are not used.</td></tr>
+  <tr><td>fMRI acquisition</td><td>TR = 2 s; 155 volumes (&asymp; 5 min 10 s); matrix 64 &times; 64, 50 axial slices; single-band, <b>interleaved ascending, odd slices first</b> (1, 3, 5, &hellip;, 49, then 2, 4, &hellip;, 50)</td></tr>
+  <tr><td>File size check</td><td>Every complete raw fMRI file is 63,488,352 bytes (64&times;64&times;50&times;155 voxels &times; 2 bytes + header). Smaller files were incomplete transfers and were replaced.</td></tr>
+</table>
+<p class="small">The suffix <span class="mono">_d5</span> in the fMRI file names has not been documented; it may mean that 5 initial volumes were discarded. To confirm with the collaborators.</p>
+
+<h2>2. Overview of the pipeline</h2>
+<p>Preprocessing turns raw scans into images that are (i) corrected for the main sources of artefact, (ii) aligned across time within each scan and (iii) aligned to a common space (MNI152) so that voxels correspond across participants. It is run with <b>C-PAC</b> (Configurable Pipeline for the Analysis of Connectomes) in a Docker container, so that the exact software versions are fixed.</p>
+
+<svg width="100%" viewBox="0 0 760 300" role="img" aria-label="Pipeline diagram">
+  <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#5a6473"/></marker></defs>
+  <style>.b{fill:#eef3f8;stroke:#2c5d8f;stroke-width:1.2;rx:6}.t{font-size:11px;fill:#1d2430}.h{font-size:12px;font-weight:700;fill:#2c5d8f}.l{stroke:#5a6473;stroke-width:1.2;fill:none;marker-end:url(#a)}</style>
+  <text x="10" y="18" class="h">Anatomical (T1)</text>
+  <rect class="b" x="10" y="28" width="130" height="44"/><text x="18" y="46" class="t">ACPC alignment</text><text x="18" y="62" class="t">+ neck cropping</text>
+  <rect class="b" x="156" y="28" width="122" height="44"/><text x="164" y="46" class="t">N4 bias-field</text><text x="164" y="62" class="t">correction</text>
+  <rect class="b" x="294" y="28" width="122" height="44"/><text x="302" y="46" class="t">Skull stripping</text><text x="302" y="62" class="t">(ANTs, OASIS)</text>
+  <rect class="b" x="432" y="28" width="158" height="44"/><text x="440" y="46" class="t">Tissue segmentation</text><text x="440" y="62" class="t">(FSL FAST: GM/WM/CSF)</text>
+  <rect class="b" x="606" y="28" width="150" height="44"/><text x="614" y="46" class="t">Registration to MNI152</text><text x="614" y="62" class="t">(ANTs rigid&rarr;affine&rarr;SyN)</text>
+  <path class="l" d="M140,50 L154,50"/><path class="l" d="M278,50 L292,50"/><path class="l" d="M416,50 L430,50"/><path class="l" d="M590,50 L604,50"/>
+  <text x="10" y="118" class="h">Functional (fMRI)</text>
+  <rect class="b" x="10" y="128" width="120" height="44"/><text x="18" y="146" class="t">Slice-timing</text><text x="18" y="162" class="t">correction</text>
+  <rect class="b" x="150" y="128" width="120" height="44"/><text x="158" y="146" class="t">Motion correction</text><text x="158" y="162" class="t">(FSL MCFLIRT)</text>
+  <rect class="b" x="290" y="128" width="130" height="44"/><text x="298" y="146" class="t">Coregistration to T1</text><text x="298" y="162" class="t">(FSL BBR, 6 dof)</text>
+  <rect class="b" x="440" y="128" width="130" height="44"/><text x="448" y="146" class="t">Nuisance regression</text><text x="448" y="162" class="t">(24 motion + WM)</text>
+  <rect class="b" x="590" y="128" width="160" height="44"/><text x="598" y="146" class="t">Band-pass 0.01&ndash;0.1 Hz</text><text x="598" y="162" class="t">(native space)</text>
+  <path class="l" d="M130,150 L148,150"/><path class="l" d="M270,150 L288,150"/><path class="l" d="M420,150 L438,150"/><path class="l" d="M570,150 L588,150"/>
+  <path class="l" d="M511,72 L511,90 L355,90 L355,126"/><text x="365" y="102" class="t" style="fill:#5a6473;font-size:10px">WM mask (for BBR and WM regressor)</text>
+  <text x="10" y="218" class="h">Into common space</text>
+  <rect class="b" x="150" y="228" width="300" height="44"/><text x="158" y="246" class="t">Apply fMRI&rarr;T1 and T1&rarr;MNI transforms in one step</text><text x="158" y="262" class="t">(ANTs, Linear interpolation, 3 mm voxels)</text>
+  <rect class="b" x="490" y="228" width="190" height="44"/><text x="498" y="246" class="t">Spatial smoothing</text><text x="498" y="262" class="t">5 mm FWHM (+ unsmoothed)</text>
+  <path class="l" d="M670,172 L670,200 L300,200 L300,226"/><path class="l" d="M681,72 L681,110 L748,110 L748,210 L320,210 L320,226"/>
+  <path class="l" d="M450,250 L488,250"/>
+</svg>
+
+<div class="box"><b>Order of the functional steps.</b> Slice timing &rarr; motion correction &rarr; coregistration &rarr; nuisance regression &rarr; band-pass filter (all in the participant's native space) &rarr; normalisation to MNI &rarr; smoothing. All spatial transformations of the fMRI (to T1 and to MNI) are combined and applied once, to limit interpolation.</div>
+
+<h2>3. Step 0 &ndash; Organising the data (BIDS)</h2>
+<p>C-PAC reads data in the <b>BIDS</b> format (Brain Imaging Data Structure), a standard folder and file naming scheme. The script <span class="mono">pod_to_bids.sh</span> converts the raw folder (<span class="mono">POD/anat</span>, <span class="mono">POD/func</span>) without modifying it:</p>
+<pre>POD_BIDS/
+  dataset_description.json
+  task-rest_bold.json            &larr; TR and slice timing, shared by all scans
+  sub-C01/ses-pre/anat/sub-C01_ses-pre_T1w.nii
+  sub-C01/ses-pre/func/sub-C01_ses-pre_task-rest_bold.nii
+  sub-C01/ses-post/anat/sub-C01_ses-post_T1w.nii      (same T1, copied)
+  sub-C01/ses-post/func/sub-C01_ses-post_task-rest_bold.nii</pre>
+<ul>
+  <li>Pre- and post-operative scans become two <b>sessions</b> (<span class="mono">ses-pre</span>, <span class="mono">ses-post</span>).</li>
+  <li>The single T1 of each participant is copied into each session, because C-PAC processes sessions independently and needs an anatomical image in each.</li>
+  <li><span class="mono">task-rest_bold.json</span> stores the acquisition timing (<span class="mono">RepetitionTime</span>: 2.0; <span class="mono">SliceTiming</span>: odd slices at 0, 0.04, &hellip;, 0.96 s, even slices at 1.00, &hellip;, 1.96 s), needed for slice-timing correction.</li>
+</ul>
+
+<h2>4. Anatomical preprocessing</h2>
+
+<div class="step"><h3>4.1 ACPC alignment and neck cropping</h3>
+<div class="kv"><b>What</b><span>FSL <span class="mono">robustfov</span> removes the neck; FSL FLIRT estimates the head's position relative to the MNI152 head template (search &plusmn;30&deg;); only the rotation and translation are kept and the T1 is resampled in this orientation (AC-PC line horizontal).</span>
+<b>Why</b><span>Every T1 then starts in roughly the same position and orientation. Without it, several participants stayed tilted after registration (see section 8.4).</span></div></div>
+
+<div class="step"><h3>4.2 Bias-field correction (N4)</h3>
+<div class="kv"><b>What</b><span>ANTs N4 estimates and removes the smooth intensity inhomogeneity caused by the receive coils.</span>
+<b>Why</b><span>The same tissue then has the same intensity everywhere, which skull stripping, segmentation and registration rely on.</span></div></div>
+
+<div class="step"><h3>4.3 Skull stripping (brain extraction)</h3>
+<div class="kv"><b>What</b><span><span class="mono">niworkflows-ants</span>: the OASIS brain template is registered to the T1 with ANTs and its brain mask is carried over (the method used by fMRIPrep).</span>
+<b>Why</b><span>Produces the brain mask used by segmentation, coregistration and denoising.</span></div></div>
+
+<div class="step"><h3>4.4 Tissue segmentation</h3>
+<div class="kv"><b>What</b><span>FSL FAST classifies voxels into cerebrospinal fluid (CSF), grey matter (GM) and white matter (WM), helped by tissue prior maps; outputs probability maps and binary masks.</span>
+<b>Why</b><span>The WM mask is used for boundary-based coregistration (5.3) and to compute the WM nuisance signal (6.1).</span></div></div>
+
+<div class="step"><h3>4.5 Registration to MNI152</h3>
+<div class="kv"><b>What</b><span>ANTs registers the whole-head T1 to the MNI152 head template (2 mm) in three stages: <b>rigid</b> (6 parameters) &rarr; <b>affine</b> (12) &rarr; <b>SyN</b> (nonlinear, diffeomorphic). Mutual information for the linear stages, cross-correlation for SyN. ANTs starts from the head's centre of mass, with a fixed random seed (77742777).</span>
+<b>Why</b><span>Brings every brain into the same coordinate space so that voxels correspond across participants. The resulting transform is also used to bring the fMRI to MNI.</span>
+<b>Output</b><span>T1 and GM/WM/CSF/brain masks in MNI space, 2 mm grid (91 &times; 109 &times; 91).</span></div></div>
+
+<h2>5. Functional preprocessing</h2>
+
+<div class="step"><h3>5.1 Slice-timing correction</h3>
+<div class="kv"><b>What</b><span>AFNI <span class="mono">3dTshift</span> shifts each slice's time series so that all slices of a volume look as if acquired at the same moment, using the <span class="mono">SliceTiming</span> from the BIDS JSON.</span>
+<b>Why</b><span>With interleaved acquisition, neighbouring slices are acquired ~1 s apart (half a TR). Note: it corrects <i>timing</i> of slow signals only; it cannot remove intensity differences between odd and even slices (section 8.3).</span></div></div>
+
+<div class="step"><h3>5.2 Motion correction</h3>
+<div class="kv"><b>What</b><span>FSL MCFLIRT realigns every volume to the mean volume (rigid body, 6 parameters) and records the motion parameters (3 translations, 3 rotations per volume).</span>
+<b>Why</b><span>Head motion moves the brain across voxels between volumes. The parameters are also used later as nuisance regressors and to compute framewise displacement.</span></div></div>
+
+<div class="step"><h3>5.3 Coregistration to the T1</h3>
+<div class="kv"><b>What</b><span>FSL FLIRT with the <b>boundary-based registration</b> (BBR) cost, 6 degrees of freedom: the mean fMRI is aligned to the T1 by maximising the intensity contrast across the GM/WM boundary.</span>
+<b>Why</b><span>The fMRI has low resolution and contrast; BBR uses the most reliable anatomical feature (the WM surface) and is more accurate than whole-image matching.</span></div></div>
+
+<div class="step"><h3>5.4 Functional brain mask</h3>
+<p>The anatomical brain mask is brought into fMRI space and refined (<span class="mono">Anatomical_Refined</span>), defining which voxels are processed. No field-map distortion correction is applied (no field maps were acquired).</p></div>
+
+<h2>6. Denoising: nuisance regression and filtering</h2>
+<p>Both steps are done in the participant's <b>native fMRI space</b>, before normalisation.</p>
+
+<div class="step"><h3>6.1 Nuisance regression</h3>
+<p>For every voxel, a linear model is fitted with the following regressors and the residual is kept:</p>
+<ul>
+  <li><b>24 motion parameters</b> (Friston-24): the 6 motion parameters, their values one volume earlier, and the squares of both. Removes signal changes caused by motion, including delayed and non-linear effects.</li>
+  <li><b>Mean white-matter signal</b>: average signal in the WM mask. WM has little neuronal BOLD signal, so its fluctuations mostly reflect scanner drift and physiological noise.</li>
+  <li><b>Polynomial trends</b> up to 2nd order (constant, linear, quadratic): slow drifts.</li>
+</ul>
+<div class="box"><b>No CSF regressor and no global signal regression.</b> The ventricle (CSF) signal is deliberately kept: the hypothesis under study is that coupling between ventricle and cortical signals contributes to what is usually called "functional connectivity". Regressing CSF or the global signal would remove exactly that.</div></div>
+
+<div class="step"><h3>6.2 Band-pass filter, 0.01&ndash;0.1 Hz</h3>
+<div class="kv"><b>What</b><span>Each voxel's time series is filtered in the frequency domain, keeping 0.01&ndash;0.1 Hz (periods of 10&ndash;100 s).</span>
+<b>Why</b><span>Resting-state BOLD fluctuations of interest are slow; filtering removes residual drifts (&lt; 0.01 Hz) and faster noise (&gt; 0.1 Hz). It is also the band LEiDA phase analysis is designed for.</span>
+<b>Order</b><span>C-PAC filters <i>after</i> the regression (the standard C-PAC order). Known limitation: the regression weights are estimated on unfiltered data (section 8.5).</span></div></div>
+
+<h2>7. Normalisation to MNI space and smoothing</h2>
+<div class="step"><h3>7.1 Applying the transforms</h3>
+<div class="kv"><b>What</b><span>The fMRI&rarr;T1 (BBR) and T1&rarr;MNI (ANTs) transforms are combined and applied in a single ANTs step, with <b>Linear</b> interpolation, onto a <b>3 mm</b> MNI grid.</span>
+<b>Why</b><span>One combined resampling avoids repeated interpolation. 3 mm is close to the native fMRI voxel size, so the data are not strongly upsampled. Linear interpolation does not create the ringing that sinc interpolation produced (section 8.1).</span></div></div>
+<div class="step"><h3>7.2 Spatial smoothing</h3>
+<div class="kv"><b>What</b><span>3D Gaussian smoothing, 5 mm FWHM (FSL). Both smoothed and unsmoothed outputs are saved.</span>
+<b>Why</b><span>Increases signal-to-noise, reduces residual misalignment between participants, and removes the odd/even slice stripes (section 8.3). The cost is lower spatial resolution: small structures such as the ventricles blend with surrounding tissue.</span></div></div>
+
+<h2 class="pb">8. Decisions and lessons learned</h2>
+<p>The original ADNI configuration was adapted after testing on these data. Understanding why helps in interpreting the results.</p>
+
+<h3>8.1 Interpolation to MNI: Linear instead of sinc</h3>
+<p>The original pipeline used Lanczos (windowed sinc) interpolation and AFNI <span class="mono">3dvolreg</span> (Fourier interpolation) for motion correction. Sinc-type interpolation overshoots near sharp edges and created wave-like patterns ("ringing") absent from the native data. It was replaced by Linear interpolation and FSL MCFLIRT. Any resampling of noisy data onto a different grid still creates some texture (neighbouring output voxels share input voxels), so unsmoothed MNI-space data never look exactly like native data.</p>
+
+<h3>8.2 Slice-timing correction</h3>
+<p>The slice order was obtained from the collaborators (interleaved ascending, odd first; slice 1 is the bottom slice, image orientation RPI). The exact slice times were not provided: they were estimated assuming the 50 slices are evenly spread over the 2 s TR (0.04 s per slice). A test with the hypothesis of multiband acquisition was rejected by the data (section 8.3).</p>
+
+<h3>8.3 The odd/even slice artefact</h3>
+<div class="warn">
+<p><b>Finding.</b> In the native data, the mean signals of neighbouring slices are <b>anti-correlated</b> (r &asymp; &minus;0.4) and those of slices two apart strongly correlated (r &asymp; +0.7): odd and even slices fluctuate in opposite directions. The pattern is the same with or without slice-timing correction and survives band-pass filtering.</p>
+<p><b>Characteristics.</b> Uniform within each slice; its strength changes linearly along the slice axis and reverses sign around mid-brain; concentrated near 0.22&ndash;0.23 Hz, flipping sign almost every volume, and stronger in bursts.</p>
+<p><b>Interpretation.</b> Most consistent with <b>breathing-related head nodding</b> (pitch rotation) interacting with the interleaved acquisition (spin history): odd and even slices are acquired half a TR apart, at different phases of the breathing cycle. Breathing at ~14&ndash;16 breaths/min aliases to ~0.23 Hz at TR = 2 s.</p>
+<p><b>Consequences.</b> In native space it is invisible within a slice, but after normalisation (where MNI slices cut obliquely through native slices) it appears as <b>diagonal stripes</b>. It creates spurious correlations between same-parity slices across the whole brain. <b>Spatial smoothing (5 mm) removes it</b>; unsmoothed outputs still contain it. A native-space correction (<span class="mono">destripe_slices.py</span>) was developed and tested but is not part of the standard pipeline.</p>
+</div>
+
+<h3>8.4 Robust registration to MNI</h3>
+<p>A quality check (section 9) showed that in some participants the T1 stayed tilted in MNI space (eye orbits visible at the level of the ventricles; brain masks of very different shapes at the same MNI slice), and that the pre and post sessions &ndash; which share the same T1 &ndash; were sometimes registered differently. Causes and fixes:</p>
+<table>
+  <tr><th style="width:38%">Cause</th><th>Fix</th></tr>
+  <tr><td>ANTs started from the geometric centre of the image boxes, which depends on the field of view (e.g. how much neck is included)</td><td>Start from the head's centre of mass (<span class="mono">initializationFeature: 1</span>) and crop the neck + ACPC-align first (<span class="mono">acpc_alignment: On</span>)</td></tr>
+  <tr><td>No fixed random seed: the same T1 could give different results in different runs</td><td><span class="mono">random_seed: 77742777</span></td></tr>
+</table>
+<p>In a test on the six worst-aligned participants, the correlation with the template rose, e.g. C21 from 0.84&ndash;0.91 to 0.95, and pre/post agreement reached 0.95&ndash;1.00. Multi-threaded ANTs is not perfectly deterministic, so pre/post agreement can remain slightly below 1.</p>
+
+<h3>8.5 Order of regression and filtering</h3>
+<p>Three orders were compared on one participant: (A) regression then filter (standard C-PAC), (B) filter the raw data first, and (C) C-PAC's "Before" option. C turned out to regress unfiltered regressors from filtered data without a final filter, re-introducing 23% of the power outside the band, and was discarded. A and B differed substantially (median voxel-wise r = 0.35), showing that the nuisance regression removes a large share of the slow signal. <b>A was chosen</b> as the standard, documented option. The method recommended in the literature (simultaneous filtering of data and regressors; Hallquist et al., 2013; Lindquist et al., 2019) is not available in C-PAC 1.8.7 and is a known limitation.</p>
+
+<h3>8.6 Data integrity</h3>
+<p>The first transfer missed 20 fMRI scans and truncated 10 others (cut ~11 volumes short) and one T1 was corrupted. C-PAC processed some of them without reporting an error. The scripts now check file completeness, replace changed files, and flag runs where C-PAC reports missing outputs.</p>
+
+<h2>9. Quality control</h2>
+<table>
+  <tr><th style="width:32%">Check</th><th>How</th></tr>
+  <tr><td>Raw data inventory</td><td>One line per participant: T1, pre and post fMRI present; all fMRI files 63,488,352 bytes.</td></tr>
+  <tr><td>Processing status</td><td><span class="mono">processing_log.txt</span>: every subject "Successfully completed"; outputs exist for every session.</td></tr>
+  <tr><td>Registration to MNI</td><td><span class="mono">qc_registration.sh</span>: correlation of each MNI-space T1 with the template inside the brain mask (good &asymp; 0.92&ndash;0.97), and pre vs post agreement (&asymp; 1). Low values are inspected visually.</td></tr>
+  <tr><td>Visual checks</td><td>Same MNI slice for all participants (T1 and brain mask); videos of the fMRI time series; slice &times; volume images of slice-mean signals for the odd/even artefact.</td></tr>
+  <tr><td>Motion</td><td>Motion parameters and framewise displacement from MCFLIRT (C-PAC outputs) &ndash; to be summarised per participant before analysis.</td></tr>
+</table>
+
+<div style="page-break-inside: avoid"><h2>10. Outputs</h2>
+<p>For each scan (<span class="mono">sub-XX/ses-YY</span>), the shared package contains:</p>
+<table>
+  <tr><th style="width:52%">File</th><th>Content</th></tr>
+  <tr><td class="mono">anat/*_space-MNI152NLin6ASym_desc-preproc_T1w</td><td>T1 in MNI space, 2 mm, <b>whole head</b> (not skull-stripped: multiply by the brain mask for the brain only)</td></tr>
+  <tr><td class="mono">anat/*_space-MNI152NLin6ASym_desc-brain_mask</td><td>Brain mask, MNI, 2 mm</td></tr>
+  <tr><td class="mono">anat/*_space-MNI152NLin6ASym_label-GM/WM/CSF_mask</td><td>Tissue masks, MNI, 2 mm</td></tr>
+  <tr><td class="mono">func/*_space-MNI152NLin6ASym_desc-preproc_bold</td><td>Final fMRI: MNI, 3 mm (61 &times; 73 &times; 61), 155 volumes, denoised and band-passed 0.01&ndash;0.1 Hz, <b>unsmoothed</b></td></tr>
+</table>
+<p>The full C-PAC output also contains the smoothed fMRI, native-space images, transforms, motion parameters and logs. Note that the T1/masks (2 mm) and fMRI (3 mm) are on different grids; resample one to the other before voxel-wise combination.</p></div>
+
+<h2>11. Running it yourself</h2>
+<pre># 1. Docker Desktop installed and running (Apple Silicon: enable Rosetta; give Docker most of the memory)
+git clone -b delirium-data-preprocessing https://github.com/BrainWavesTecnico/LEiDA_Voxel.git ~/LEiDA_Voxel
+cd ~/LEiDA_Voxel/Preprocessing
+docker pull --platform linux/amd64 fcpindi/c-pac:release-v1.8.7
+
+# 2. Raw data to BIDS (dry run first, then --go)
+bash pod_to_bids.sh /path/PODelirium/POD /path/PODelirium/POD_BIDS
+bash pod_to_bids.sh /path/PODelirium/POD /path/PODelirium/POD_BIDS --go
+
+# 3. C-PAC on all participants (re-run the same command to retry failures)
+./run_cpac_all.sh /path/PODelirium/POD_BIDS /path/PODelirium/POD_cpac_out
+
+# 4. Quality control of the registration
+docker run --rm --platform linux/amd64 -v /path/PODelirium/POD_cpac_out:/data \
+  -v ~/LEiDA_Voxel/Preprocessing:/scripts:ro --entrypoint bash \
+  fcpindi/c-pac:release-v1.8.7 /scripts/qc_registration.sh /data
+
+# 5. Package the main outputs
+bash collect_outputs.sh /path/PODelirium/POD_cpac_out /path/PODelirium/POD_preprocessed --zip</pre>
+<p class="small">Each scan takes about 15&ndash;30 min; the computer needs at least 8 cores and ~32 GB of memory. The README in the <span class="mono">Preprocessing/</span> folder describes every script.</p>
+
+<h2>12. Glossary and references</h2>
+<table>
+  <tr><th style="width:24%">Term</th><th>Meaning</th></tr>
+  <tr><td>TR</td><td>Repetition time: time to acquire one volume (2 s here).</td></tr>
+  <tr><td>BIDS</td><td>Brain Imaging Data Structure: standard naming and folder layout for neuroimaging data.</td></tr>
+  <tr><td>MNI152</td><td>Standard brain template (average of 152 brains); "MNI space" is its coordinate system.</td></tr>
+  <tr><td>ACPC</td><td>Line through the anterior and posterior commissures, used to standardise head orientation.</td></tr>
+  <tr><td>Rigid / affine / SyN</td><td>Registration models: rotation+translation (6 parameters); + scaling and shear (12); nonlinear, smooth and invertible deformation.</td></tr>
+  <tr><td>BBR</td><td>Boundary-based registration: aligns fMRI to T1 using the grey/white matter boundary.</td></tr>
+  <tr><td>Interpolation</td><td>Estimating values on a new voxel grid when resampling an image (nearest neighbour, linear, sinc &hellip;).</td></tr>
+  <tr><td>FWHM</td><td>Full width at half maximum: the width of the smoothing kernel.</td></tr>
+  <tr><td>Aliasing</td><td>Signals faster than half the sampling rate (0.25 Hz at TR = 2 s) appear at false, lower frequencies.</td></tr>
+  <tr><td>Spin history</td><td>Signal changes when motion moves tissue between slices excited at different times.</td></tr>
+  <tr><td>Framewise displacement</td><td>Summary of head motion between consecutive volumes (mm).</td></tr>
+</table>
+<ol class="refs">
+  <li>Craddock C, et al. (2013). Towards automated analysis of connectomes: the Configurable Pipeline for the Analysis of Connectomes (C-PAC). <i>Frontiers in Neuroinformatics</i> (Conference Abstract, Neuroinformatics 2013).</li>
+  <li>Gorgolewski KJ, et al. (2016). The brain imaging data structure, a format for organizing and describing outputs of neuroimaging experiments. <i>Scientific Data</i> 3:160044.</li>
+  <li>Tustison NJ, et al. (2010). N4ITK: improved N3 bias correction. <i>IEEE Transactions on Medical Imaging</i> 29:1310&ndash;1320.</li>
+  <li>Avants BB, et al. (2008). Symmetric diffeomorphic image registration with cross-correlation. <i>Medical Image Analysis</i> 12:26&ndash;41.</li>
+  <li>Zhang Y, Brady M, Smith S (2001). Segmentation of brain MR images through a hidden Markov random field model and the expectation-maximization algorithm. <i>IEEE Transactions on Medical Imaging</i> 20:45&ndash;57.</li>
+  <li>Jenkinson M, et al. (2002). Improved optimization for the robust and accurate linear registration and motion correction of brain images. <i>NeuroImage</i> 17:825&ndash;841.</li>
+  <li>Greve DN, Fischl B (2009). Accurate and robust brain image alignment using boundary-based registration. <i>NeuroImage</i> 48:63&ndash;72.</li>
+  <li>Cox RW (1996). AFNI: software for analysis and visualization of functional magnetic resonance neuroimages. <i>Computers and Biomedical Research</i> 29:162&ndash;173.</li>
+  <li>Friston KJ, et al. (1996). Movement-related effects in fMRI time-series. <i>Magnetic Resonance in Medicine</i> 35:346&ndash;355.</li>
+  <li>Hallquist MN, Hwang K, Luna B (2013). The nuisance of nuisance regression: spectral misspecification in a common approach to resting-state fMRI preprocessing reintroduces noise and obscures functional connectivity. <i>NeuroImage</i> 82:208&ndash;225.</li>
+  <li>Lindquist MA, et al. (2019). Modular preprocessing pipelines can reintroduce artifacts into fMRI data. <i>Human Brain Mapping</i> 40:2358&ndash;2376.</li>
+  <li>Cabral J, et al. (2017). Cognitive performance in healthy older adults relates to spontaneous switching between states of functional connectivity during rest. <i>Scientific Reports</i> 7:5135.</li>
+</ol>
+
+</body>
+</html>

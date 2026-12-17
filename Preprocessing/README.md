@@ -93,6 +93,10 @@ expects as input.
 
 ## PODelirium: step by step
 
+A study guide explaining every step, the settings and the decisions taken is in
+[`docs/PODelirium_preprocessing.pdf`](docs/PODelirium_preprocessing.pdf)
+(source: `docs/PODelirium_preprocessing.html`).
+
 How the PODelirium data are preprocessed, on a Mac or Linux computer with
 Docker. On Windows, use WSL2 with Docker Desktop and run the same commands
 in the Ubuntu terminal.
