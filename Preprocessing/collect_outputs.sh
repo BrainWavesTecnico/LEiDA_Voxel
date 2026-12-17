@@ -2,7 +2,7 @@
 # Copy the main C-PAC outputs of each scan into a small BIDS-style folder,
 # ready to compress and share:
 #
-#   sub-XX/ses-YY/anat/  T1 in MNI space (skull-stripped) + brain, GM, WM
+#   sub-XX/ses-YY/anat/  T1 in MNI space (whole head, bias-corrected) + brain, GM, WM
 #                        and CSF masks in MNI space
 #   sub-XX/ses-YY/func/  final preprocessed fMRI in MNI space (unsmoothed);
 #                        with --smoothed also the smoothed version
@@ -86,7 +86,9 @@ Preprocessed PODelirium data (C-PAC 1.8.7, $(basename "$PIPE" | sed 's/^pipeline
 Collected on $(date).
 
 Per scan (sub-XX/ses-YY):
-  anat/*_${SPACE}_desc-preproc_T1w   T1, skull-stripped, in MNI152 space (2 mm)
+  anat/*_${SPACE}_desc-preproc_T1w   T1 (whole head, bias-corrected; NOT skull-stripped:
+                                     multiply by desc-brain_mask for the brain only),
+                                     in MNI152 space (2 mm)
   anat/*_${SPACE}_desc-brain_mask    brain mask, MNI (2 mm)
   anat/*_${SPACE}_label-GM/WM/CSF_mask  tissue masks, MNI (2 mm)
   func/*_${SPACE}_desc-preproc_bold  final fMRI in MNI space, 3 mm:
