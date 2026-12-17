@@ -12,7 +12,8 @@
 # Subjects that gained a session or whose input files changed since they
 # were done (new or replaced data in the BIDS folder) are processed again.
 #
-# Optional environment variables: PARALLEL_JOBS, N_CPUS, MEM_GB (otherwise
+# Optional environment variables: REDO ("C05 C21" or "all": process those
+# subjects again even if done), PARALLEL_JOBS, N_CPUS, MEM_GB (otherwise
 # set from the cores and the memory Docker has; default 8 cores, at least the
 # config's num_OMP_threads, and 24 GB per subject), CPAC_IMAGE.
 set -euo pipefail
@@ -87,6 +88,26 @@ echo "================================================"
 [ "$free_gb" -ge "$need_gb" ] || echo "WARNING: free disk space may not be enough."
 [ "$PARALLEL_JOBS" -le 1 ] && [ "$DOCKER_MEM_GB" -lt 20 ] && \
     echo "WARNING: Docker has little memory. Raise it in Docker Desktop > Settings > Resources."
+
+# --- Subjects to redo on request -------------------------------------------
+# REDO="C05 C21" (or REDO=all) processes those subjects again even though
+# they are done, e.g. after changing the config.
+LOG="$OUTPUT_DIR/processing_log.txt"
+if [ -n "${REDO:-}" ] && [ -f "$LOG" ]; then
+    cp "$LOG" "$LOG.bak-$(date +%Y%m%d-%H%M%S)"
+    if [ "$REDO" = all ]; then
+        grep -v "Successfully completed:" "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+        echo "Re-queued: all subjects (REDO=all) at $(date)" >> "$LOG"
+        echo "Redoing all subjects (REDO=all)"
+    else
+        for id in $REDO; do
+            id=${id#sub-}
+            grep -v "Successfully completed: $id at" "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+            echo "Re-queued: $id (REDO) at $(date)" >> "$LOG"
+        done
+        echo "Redoing on request: $REDO"
+    fi
+fi
 
 # --- Subjects with new sessions --------------------------------------------
 # run_cpapc_adni_ants.sh skips subjects marked done in processing_log.txt.

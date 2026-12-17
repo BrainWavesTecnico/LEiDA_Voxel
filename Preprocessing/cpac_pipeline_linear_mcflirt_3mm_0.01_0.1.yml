@@ -48,7 +48,7 @@ pipeline_setup:
     path: /outputs/crash
   system_config:
     fail_fast: Off
-    random_seed:
+    random_seed: 77742777   # fixed, so the same T1 always gives the same skull-stripping and registration
     on_grid:
       run: Off
       resource_manager: SGE
