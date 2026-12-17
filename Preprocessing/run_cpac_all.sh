@@ -28,6 +28,20 @@ mkdir -p "$OUTPUT_DIR"; OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd)
 
 fail() { echo "ERROR: $*"; exit 1; }
 
+# Only one run per output folder: two runs would process the same subjects
+# into the same folder and need twice the memory.
+LOCK="$OUTPUT_DIR/.run_cpac_all.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+    other=$(cat "$LOCK/pid" 2>/dev/null)
+    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
+        fail "another run is already using $OUTPUT_DIR (process $other). Stop it first, or wait for it to finish."
+    fi
+    echo "Removing a stale lock left by a run that is no longer running."
+    rm -rf "$LOCK"; mkdir "$LOCK" || fail "cannot create $LOCK"
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+
 # --- Checks -------------------------------------------------------------
 [ -f "$BIDS_DIR/dataset_description.json" ] || fail "$BIDS_DIR has no dataset_description.json"
 [ -f "$CONFIG_FILE" ] || fail "config not found or not a file: $CONFIG_FILE"
