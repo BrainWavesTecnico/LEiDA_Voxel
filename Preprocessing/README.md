@@ -135,7 +135,11 @@ in the Ubuntu terminal.
    add `REDO="C05 C21"` or `REDO=all` before the command. The config uses a
    fixed `random_seed`, so the same T1 always gives the same skull-stripping
    and registration (without it, the pre and post sessions of a subject,
-   which share one T1, could end up registered differently).
+   which share one T1, could end up registered differently). For a robust
+   T1-to-MNI registration it also crops the neck and aligns each head to
+   AC-PC first (`acpc_alignment`), and starts ANTs from the head's centre of
+   mass (`initializationFeature: 1`); without these, several subjects were
+   left tilted in MNI space.
    `qc_registration.sh` checks the T1-to-MNI registration of every session.
    If some subjects fail, run the same command again: finished subjects are
    skipped, and subjects with new sessions or changed input files are

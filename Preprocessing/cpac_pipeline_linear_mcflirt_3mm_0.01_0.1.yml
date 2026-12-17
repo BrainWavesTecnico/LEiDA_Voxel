@@ -4,7 +4,10 @@
 # Variant of cpac_pipeline_linear_mcflirt_0.01_0.1.yml with functional outputs
 # in MNI space at 3 mm instead of 2 mm (Linear resampling, MCFLIRT motion
 # correction, slice-timing correction, 0.01-0.1 Hz band-pass after nuisance
-# regression, 5 mm smoothing). All other settings are identical. This is the
+# regression, 5 mm smoothing). Anatomical registration: ACPC alignment with
+# neck cropping (robustfov), ANTs started from the centre of mass, fixed
+# random seed, so that every T1 is aligned robustly and reproducibly.
+# All other settings are identical. This is the
 # configuration used for the PODelirium dataset (run with run_cpac_all.sh on
 # the original BIDS data). It also works on data pre-filtered with
 # bandpass_bids.sh, where the band-pass here removes what regressing the
@@ -118,7 +121,7 @@ anatomical_preproc:
     run: Off
     BiasFieldSmoothingSigma: 5
   acpc_alignment:
-    run: Off
+    run: On     # crop the neck (robustfov) and align the head to AC-PC before skull-stripping and registration
     run_before_preproc: True
     brain_size: 150
     FOV_crop: robustfov
@@ -230,7 +233,7 @@ registration_workflows:
           - collapse-output-transforms: 0
           - dimensionality: 3
           - initial-moving-transform:
-             initializationFeature: 0
+             initializationFeature: 1   # start ANTs from the head's centre of mass (0 = centre of the image box)
           - transforms:
              - Rigid:
                  gradientStep: 0.1
@@ -329,7 +332,7 @@ registration_workflows:
           - collapse-output-transforms: 0
           - dimensionality: 3
           - initial-moving-transform:
-             initializationFeature: 0
+             initializationFeature: 1   # start ANTs from the head's centre of mass (0 = centre of the image box)
           - transforms:
              - Rigid:
                  gradientStep: 0.1
