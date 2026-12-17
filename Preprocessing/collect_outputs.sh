@@ -95,8 +95,18 @@ Per scan (sub-XX/ses-YY):
        slice-timing correction, motion correction (MCFLIRT), regression of
        24 motion parameters + mean white matter (no CSF), band-pass
        0.01-0.1 Hz, linear interpolation to MNI, no spatial smoothing
+
+T1 -> MNI registration: neck cropping and AC-PC alignment (FSL robustfov +
+FLIRT), then ANTs rigid -> affine -> SyN to the MNI152 head template, started
+from the head's centre of mass, with a fixed random seed. Each subject has
+one T1, used for all its sessions. The fMRI is brought to MNI through its own
+BBR alignment to that T1 plus the T1 -> MNI transform.
 EOF
 [ $SMOOTHED = 1 ] && echo "  func/*smoothed*: the same, with 5 mm FWHM spatial smoothing" >> "$DST/README.txt"
+cfg=$(grep -m1 '^CONFIG_FILE=' "$SRC/run_cpac_batch.sh" 2>/dev/null | cut -d'"' -f2)
+if [ -n "$cfg" ] && [ -f "$cfg" ]; then
+    echo "Config used: $(basename "$cfg")  (acpc_alignment run: $(grep -A1 'acpc_alignment:' "$cfg" | tail -1 | awk '{print $2}'), random_seed: $(grep -m1 'random_seed:' "$cfg" | awk '{print $2}'))" >> "$DST/README.txt"
+fi
 echo "Scripts and details: https://github.com/BrainWavesTecnico/LEiDA_Voxel/tree/delirium-data-preprocessing/Preprocessing" >> "$DST/README.txt"
 
 echo "Scans found:    $n_scan  (complete: $n_ok)"
