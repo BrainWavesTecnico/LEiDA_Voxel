@@ -13,7 +13,8 @@
 # <C-PAC output folder> is the one given to run_cpac_all.sh (it contains
 # output/pipeline_*/). Only reads it. --zip also makes <destination>.zip.
 # Lists any scan with a missing file, and scans in the BIDS input that have
-# no output at all.
+# no output at all. SUBJECTS="C10 C23 C27" before the command limits the
+# package to those subjects.
 set -u
 
 SRC=${1:?usage: collect_outputs.sh <C-PAC output folder> <destination folder> [--smoothed] [--zip]}
@@ -46,6 +47,10 @@ for sesdir in "$PIPE"/sub-*/ses-*/; do
     [ -d "$sesdir" ] || continue
     sesdir=${sesdir%/}
     ses=$(basename "$sesdir"); sub=$(basename "$(dirname "$sesdir")")
+    # optional SUBJECTS="C10 C23 C27": only those subjects
+    if [ -n "${SUBJECTS:-}" ]; then
+        case " $(echo "$SUBJECTS" | sed 's/sub-//g') " in *" ${sub#sub-} "*) ;; *) continue ;; esac
+    fi
     n_scan=$((n_scan+1))
     out="$DST/$sub/$ses"
     missing=""
@@ -77,13 +82,17 @@ bids=$(grep -m1 '^BIDS_DIR=' "$SRC/run_cpac_batch.sh" 2>/dev/null | cut -d'"' -f
 if [ -n "$bids" ] && [ -d "$bids" ]; then
     for s in "$bids"/sub-*/ses-*/; do
         s=${s%/}; ses=$(basename "$s"); sub=$(basename "$(dirname "$s")")
+        if [ -n "${SUBJECTS:-}" ]; then
+            case " $(echo "$SUBJECTS" | sed 's/sub-//g') " in *" ${sub#sub-} "*) ;; *) continue ;; esac
+        fi
         [ -d "$PIPE/$sub/$ses" ] || nooutput="$nooutput $sub/$ses"
     done
 fi
 
 cat > "$DST/README.txt" <<EOF
 Preprocessed PODelirium data (C-PAC 1.8.7, $(basename "$PIPE" | sed 's/^pipeline_//')).
-Collected on $(date).
+Collected on $(date).${SUBJECTS:+
+Subjects: $SUBJECTS}
 
 Per scan (sub-XX/ses-YY):
   anat/*_${SPACE}_desc-preproc_T1w   T1 (whole head, bias-corrected; NOT skull-stripped:
